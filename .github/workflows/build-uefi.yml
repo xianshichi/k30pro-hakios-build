@@ -1,0 +1,95 @@
+name: build-uefi
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["uefi-src/**", ".github/workflows/build-uefi.yml", "devices-lmi.dtb"]
+
+jobs:
+  uefi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MU_BASE: e51cd877e31c8fbb322032dc4cb6715e83d25ad3
+      HAKIOS_UEFI: 687fa6c6a5a70f43184de92980e0a76eea5f2c4b
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 工具链
+        run: |
+          set -eux
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm nasm python3-venv python3-pip git uuid-dev
+          clang --version | head -1; lld-link --version; nasm -v
+
+      - name: 取 HakiOS UEFI 公共层
+        run: |
+          set -eux
+          git clone -q https://github.com/oosexgang/hakios-uefi.git hakios-uefi
+          cd hakios-uefi && git checkout -q "$HAKIOS_UEFI" && ls
+
+      - name: 取 Mu-Silicium + 子模块
+        run: |
+          set -eux
+          git clone --filter=blob:none https://github.com/Project-Silicium/Mu-Silicium.git Mu-Silicium
+          cd Mu-Silicium
+          git fetch --depth 1 origin "$MU_BASE"
+          git checkout --detach FETCH_HEAD
+          git submodule update --init --recursive 2>&1 | tail -20
+
+      - name: 叠加 HakiOS 改动 + lmi 平台
+        run: |
+          set -eux
+          cd Mu-Silicium
+          git apply --check ../hakios-uefi/hakios.patch
+          git apply ../hakios-uefi/hakios.patch
+          cp -a ../hakios-uefi/files/. .
+          python3 ../hakios-uefi/branding/banner.py Silicon/Silicium/SiliciumPkg/Include/Resources
+          mkdir -p Platforms/Xiaomi
+          cp -a "$GITHUB_WORKSPACE/uefi-src/lmiPkg" Platforms/Xiaomi/lmiPkg
+          mkdir -p Resources/DTBs
+          cp "$GITHUB_WORKSPACE/devices-lmi.dtb" Resources/DTBs/lmi.dtb
+          ls Platforms/Xiaomi/lmiPkg
+
+      - name: Python 环境
+        run: |
+          set -eux
+          python3 -m venv "$RUNNER_TEMP/venv-uefi"
+          "$RUNNER_TEMP/venv-uefi/bin/pip" install -q --upgrade pip
+          "$RUNNER_TEMP/venv-uefi/bin/pip" install -q -r Mu-Silicium/pip-requirements.txt
+
+      - name: local nasm 依赖（免 NuGet/Mono）
+        run: |
+          set -eux
+          dep=Mu-Silicium/Mu_Basecore/BaseTools/Bin/mu_nasm_extdep
+          mkdir -p "$dep/Linux-x86-64"
+          printf 'version: 20016.1.1\n' > "$dep/extdep_state.yaml"
+          ln -sfn "$(command -v nasm)" "$dep/Linux-x86-64/nasm"
+          ln -sfn "$(command -v ndisasm)" "$dep/Linux-x86-64/ndisasm"
+
+      - name: setup + update
+        run: |
+          set -eux
+          cd Mu-Silicium
+          PY="$RUNNER_TEMP/venv-uefi/bin/python"
+          "$PY" Platforms/Xiaomi/lmiPkg/DeviceBuild.py --setup -t RELEASE 2>&1 | tail -30
+          "$PY" Platforms/Xiaomi/lmiPkg/DeviceBuild.py --update -t RELEASE 2>&1 | tail -30
+
+      - name: 编译 SILICIUM_UEFI.fd
+        run: |
+          set -eux
+          cd Mu-Silicium
+          PY="$RUNNER_TEMP/venv-uefi/bin/python"
+          "$PY" Platforms/Xiaomi/lmiPkg/DeviceBuild.py TARGET=RELEASE ENABLE_SECUREBOOT=0 \
+            FD_BASE=0x9fc00000 FD_SIZE=0x300000 FD_BLOCKS=0x300 DEVICE_MODEL=0 2>&1 | tail -60
+          find Build -name '*.fd' -o -name '*.Fv' | head -20
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uefi-fd
+          path: |
+            Mu-Silicium/Build/lmiPkg/**/FV/*.fd
+            Mu-Silicium/Build/lmiPkg/BUILDLOG.txt
+          if-no-files-found: warn
