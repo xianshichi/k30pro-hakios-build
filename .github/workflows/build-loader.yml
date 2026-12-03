@@ -1,0 +1,62 @@
+name: build-loader
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      umi_commit:
+        description: "hackios-xnu-kernel-umi 提交"
+        default: "77fa050"
+        required: true
+
+jobs:
+  loader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 工具链
+        run: |
+          set -eux
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm python3
+          clang --version | head -1
+          lld-link --version
+
+      - name: 取 umi 设备树
+        env:
+          UMI_COMMIT: ${{ github.event.inputs.umi_commit || '77fa050' }}
+        run: |
+          set -eux
+          git clone --filter=blob:none https://github.com/JopangJovan/hackios-xnu-kernel-umi umi
+          cd umi
+          git checkout "$UMI_COMMIT"
+          git log -1 --format='base %h %ad %s' --date=short
+
+      - name: 打 lmi loader 补丁
+        run: |
+          set -eux
+          cd umi
+          git apply -v "$GITHUB_WORKSPACE/patches/02-loader-lmi-full.patch"
+          git diff --stat
+
+      - name: 生成 identity（占位）
+        run: |
+          set -eux
+          cd umi
+          bash xnuloader/mkidentity.sh --placeholder
+
+      - name: 编译 loader.efi
+        run: |
+          set -eux
+          cd umi
+          bash devices/xiaomi-mi-10/build-loader.sh
+          file out/xiaomi-mi-10/loader.efi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loader-efi
+          path: umi/out/xiaomi-mi-10/loader.efi
+          if-no-files-found: error
