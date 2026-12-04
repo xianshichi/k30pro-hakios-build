@@ -1,5 +1,5 @@
 diff --git a/devices/xiaomi-mi-10/loader/loader.c b/devices/xiaomi-mi-10/loader/loader.c
-index 6d70b7f..4090392 100644
+index 6d70b7f..330b328 100644
 --- a/devices/xiaomi-mi-10/loader/loader.c
 +++ b/devices/xiaomi-mi-10/loader/loader.c
 @@ -15,9 +15,44 @@
@@ -1779,10 +1779,14 @@ index 6d70b7f..4090392 100644
  }
  
  static void
-@@ -4018,32 +4156,455 @@ starts_with(const char *s, const char *prefix)
+@@ -4018,33 +4156,484 @@ starts_with(const char *s, const char *prefix)
  	return 1;
  }
  
+-/*
+- * One command from the host. While a kernel runs on another core (running_live) only what does
+- * not disturb it: questions, the screen, the log so far, and "oem stop".
+- */
 +/* Qualcomm EFIClock.h prefix through GetClockPowerDomainID. Name lookup only;
 + * do not query gated clock registers or change clock references in getvar. */
 +struct lmi_fw_clock;
@@ -1800,9 +1804,12 @@ index 6d70b7f..4090392 100644
 +};
 +_Static_assert(offsetof(struct lmi_fw_clock, domain_id) == 10 * 8, "EFIClock protocol layout");
 +
-+static void
+ static void
+-fb_command(char *cmd)
 +lmi_fw_clock_query(void)
-+{
+ {
+-	/* a kernel runs on another core, with a live block or without one (running_live alone is NULL without) */
+-	int busy = run_active;
 +	static const efi_guid guid = {0x241afae6, 0x885f, 0x4f6c, {0xa7,0xea,0xc2,0x8e,0xab,0x79,0xc3,0xe5}};
 +	struct lmi_fw_clock *fw = NULL;
 +	char reply[] = "clock-q1 rev=00000000 ahb=- mclk=- domain=-";
@@ -1949,10 +1956,10 @@ index 6d70b7f..4090392 100644
 +	log_buf[log_len]=0; fb_reply("OKAY",log_buf+mark); log_len=mark;
 +}
 +
- /*
-  * One command from the host. While a kernel runs on another core (running_live) only what does
-  * not disturb it: questions, the screen, the log so far, and "oem stop".
-  */
++/*
++ * One command from the host. While a kernel runs on another core (running_live) only what does
++ * not disturb it: questions, the screen, the log so far, and "oem stop".
++ */
 +static efi_block_io *
 +find_darwin_bio(void)
 +{
@@ -2162,11 +2169,9 @@ index 6d70b7f..4090392 100644
 +	return run_kernel(1, hdr.checkpoint);
 +}
 +
- static void
- fb_command(char *cmd)
- {
--	/* a kernel runs on another core, with a live block or without one (running_live alone is NULL without) */
--	int busy = run_active;
++static void
++fb_command(char *cmd)
++{
 +    /* This exact board-only diagnostic never runs as a side effect of getvar. */
 +    if (str_eq(cmd,"oem lmi-camera-domain-cycle")) {
 +        if (running_live || PLAT != &platform_lmi) fb_reply("FAIL","C2 requires idle LMI loader");
@@ -2202,6 +2207,7 @@ index 6d70b7f..4090392 100644
  			if (str_eq(var, "product")) {
 -				fb_reply("OKAY", "xnuloader");
 -			} else if (str_eq(var, "version")) {
+-				fb_reply("OKAY", "0.5");
 +				fb_reply("OKAY", "lmi-xnuloader-readonly");
 +			} else if (str_eq(var, "lmi-camera-clock-q1")) {
 +				if (busy) fb_reply("FAIL", "kernel active");
@@ -2238,10 +2244,39 @@ index 6d70b7f..4090392 100644
 +                    log_buf[log_len]=0; fb_reply("OKAY",log_buf+mark); log_len=mark;
 +                }
 +            } else if (str_eq(var, "version")) {
- 				fb_reply("OKAY", "0.5");
++				fb_reply("OKAY", "0.6-dbg");
++			} else if (str_eq(var, "darwin-probe")) {
++				static const efi_guid pg = EFI_PARTITION_INFO_GUID;
++				static const efi_guid bg = EFI_BLOCK_IO_GUID;
++				efi_handle *hs;
++				uint64_t c = 0, gpt = 0, named = 0;
++				uint32_t mark = log_len;
++				if (!EFI_ERROR(BS->locate_handle_buffer(ByProtocol, &pg, NULL, &c, &hs))) {
++					for (uint64_t i = 0; i < c; i++) {
++						efi_partition_info *info;
++						efi_block_io *b;
++						char nm[40];
++						if (EFI_ERROR(BS->handle_protocol(hs[i], &pg, (void **)&info)) || info->type != 2 ||
++						    EFI_ERROR(BS->handle_protocol(hs[i], &bg, (void **)&b))) {
++							continue;
++						}
++						gpt++;
++						ufs_name(info, nm, sizeof(nm));
++						if (nm[0] == 'd' && nm[1] == 'a' && nm[2] == 'r' && nm[3] == 'w' &&
++						    nm[4] == 'i' && nm[5] == 'n' && nm[6] == 0) {
++							named++;
++						}
++					}
++					BS->free_pool(hs);
++				}
++				print("handles=%d gpt=%d named=%d", c, gpt, named);
++				log_buf[log_len] = 0;
++				fb_reply("OKAY", log_buf + mark);
++				log_len = mark;
  			} else if (str_eq(var, "max-download-size")) {
  				fb_reply("OKAY", download_to_ramdisk ? "0xffffffff" : "0x03f00000");
-@@ -4059,18 +4620,92 @@ fb_command(char *cmd)
+ 			} else if (str_eq(var, "result")) {
+@@ -4059,18 +4648,92 @@ fb_command(char *cmd)
  			} else {
  				fb_reply("OKAY", "");
  			}
@@ -2336,7 +2371,7 @@ index 6d70b7f..4090392 100644
  			log_len = 0;
  			if (!choose_window(&pi) || win_size <= RESIDENT_RD_OFFSET + RESIDENT_RD_RESERVE) {
  				fb_reply("FAIL", "no memory window");
-@@ -4083,14 +4718,11 @@ fb_command(char *cmd)
+@@ -4083,14 +4746,11 @@ fb_command(char *cmd)
  			uint64_t limit = PAYLOAD_MAX_SIZE - 0x100000;
  			uint8_t *dest = (uint8_t *)PAYLOAD_BASE;
  			int to_ramdisk = download_to_ramdisk;
@@ -2352,7 +2387,7 @@ index 6d70b7f..4090392 100644
  				dest = (uint8_t *)(win_base + RESIDENT_RD_OFFSET);
  				resident_rd_size = 0;
  			}
-@@ -4098,16 +4730,6 @@ fb_command(char *cmd)
+@@ -4098,16 +4758,6 @@ fb_command(char *cmd)
  				fb_reply("FAIL", "bad size");
  				return;
  			}
@@ -2369,7 +2404,7 @@ index 6d70b7f..4090392 100644
  			fb_reply_data(total);
  			while (got < total) {
  				uint64_t want = total - got > USB_CHUNK ? USB_CHUNK : total - got;
-@@ -4115,40 +4737,65 @@ fb_command(char *cmd)
+@@ -4115,40 +4765,65 @@ fb_command(char *cmd)
  				if (r <= 0) {
  					break;
  				}
@@ -2451,7 +2486,7 @@ index 6d70b7f..4090392 100644
  		} else if (starts_with(cmd, "oem screenshot")) {
  			/* stage the raw framebuffer; "getvar screen" gives its geometry */
  			if (SCREEN.base == 0) {
-@@ -4191,11 +4838,12 @@ fb_command(char *cmd)
+@@ -4191,11 +4866,12 @@ fb_command(char *cmd)
  			uint64_t cp = selftest ? CHECKPOINT_SELFTEST : parse_number(arg, 10);
  
  			set_result("running", cp, 0);
@@ -2466,7 +2501,7 @@ index 6d70b7f..4090392 100644
  				set_result("not-started", 0, 0);
  				compose_logs(NULL, 0);
  			}
-@@ -4205,19 +4853,13 @@ fb_command(char *cmd)
+@@ -4205,19 +4881,13 @@ fb_command(char *cmd)
  			}
  		} else if (starts_with(cmd, "oem memmap")) {
  			/* the firmware's memory map into the log (then "oem log" and fetch it) */
@@ -2488,7 +2523,7 @@ index 6d70b7f..4090392 100644
  			}
  			fb_reply("OKAY", "");
  		} else if (starts_with(cmd, "reboot") || starts_with(cmd, "oem reboot")) {
-@@ -4246,36 +4888,45 @@ usb_poll_command(void)
+@@ -4246,36 +4916,45 @@ usb_poll_command(void)
  	if (USB == NULL) {
  		return;         /* this run was not started over USB */
  	}
@@ -2551,7 +2586,7 @@ index 6d70b7f..4090392 100644
  		if (!usb_connected) {
  			usb_wait(0xff); /* returns on the next cable state change */
  			continue;
-@@ -4289,7 +4940,9 @@ usb_command_loop(void)
+@@ -4289,7 +4968,9 @@ usb_command_loop(void)
  		}
  		memcpy(cmd, usb_rx_buf, (size_t)n);
  		cmd[n] = 0;
@@ -2561,7 +2596,7 @@ index 6d70b7f..4090392 100644
  	}
  }
  
-@@ -4330,13 +4983,7 @@ ramfb_phone_screen(void)
+@@ -4330,13 +5011,7 @@ ramfb_phone_screen(void)
  		uint64_t addr;
  		uint32_t fourcc, flags, width, height, stride;
  	} __attribute__((packed)) cfg;
@@ -2576,7 +2611,7 @@ index 6d70b7f..4090392 100644
  		uint32_t control, length;
  		uint64_t address;
  	} dma;
-@@ -4370,12 +5017,7 @@ ramfb_phone_screen(void)
+@@ -4370,12 +5045,7 @@ ramfb_phone_screen(void)
  	dma.control = be32(select << 16 | FW_CFG_DMA_SELECT | FW_CFG_DMA_WRITE);
  	dma.length = be32(sizeof(cfg));
  	dma.address = __builtin_bswap64((uint64_t)(uintptr_t)&cfg);
@@ -2589,7 +2624,7 @@ index 6d70b7f..4090392 100644
  	if (dma.control != 0) {
  		print("ramfb: control %x after the request\n", (uint64_t)be32(dma.control));
  		return;
-@@ -4386,178 +5028,94 @@ ramfb_phone_screen(void)
+@@ -4386,178 +5056,94 @@ ramfb_phone_screen(void)
  	SCREEN.stride = PHONE_WIDTH * 4;
  }
  
@@ -2831,7 +2866,7 @@ index 6d70b7f..4090392 100644
  	print("CurrentEL=%x MIDR=%x MMFR0=%x CNTFRQ=%d image=%x\n", READ_SYSREG(CurrentEL) >> 2, READ_SYSREG(MIDR_EL1),
  	    READ_SYSREG(ID_AA64MMFR0_EL1), READ_SYSREG(CNTFRQ_EL0), (uint64_t)(uintptr_t)&__ImageBase);
  
-@@ -4573,41 +5131,60 @@ efi_main(efi_handle image, efi_system_table *st)
+@@ -4573,41 +5159,60 @@ efi_main(efi_handle image, efi_system_table *st)
  		for (unsigned i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++)
  			if (platforms[i]->fb_base == SCREEN.base)
  				PLAT = platforms[i];
