@@ -1,3 +1,5 @@
+diff --git a/devices/xiaomi-mi-10/loader/loader.c b/devices/xiaomi-mi-10/loader/loader.c
+index 6d70b7f..4090392 100644
 --- a/devices/xiaomi-mi-10/loader/loader.c
 +++ b/devices/xiaomi-mi-10/loader/loader.c
 @@ -15,9 +15,44 @@
@@ -47,7 +49,7 @@
  #define PAYLOAD_MAGIC       0x50554E58u /* "XNUP" */
  
  struct payload_header { uint32_t magic; uint32_t size; };
-@@ -87,8 +122,9 @@
+@@ -87,8 +122,9 @@ static efi_system_table *ST;
  static efi_boot_services *BS;
  static efi_handle IMAGE;
  
@@ -58,7 +60,7 @@
  
  void *
  memset(void *dst, int c, size_t n)
-@@ -227,6 +263,40 @@
+@@ -227,6 +263,40 @@ print(const char *fmt, ...)
  
  #define READ_SYSREG(name) ({ uint64_t _v; __asm__ volatile ("mrs %0, " #name : "=r" (_v)); _v; })
  
@@ -99,7 +101,7 @@
  /*
   * Write back and drop cached copies of a range. Required for memory the
   * kernel will touch with the MMU (and so the data cache) off: its early code
-@@ -257,40 +327,7 @@
+@@ -257,40 +327,7 @@ clean_dcache(uint64_t start, uint64_t end)
  /* Log persistence: raw write to a GPT partition (phone only)               */
  
  static efi_block_io *
@@ -141,7 +143,7 @@
  
  /*
   * The "staged" buffer holds the loader log followed by the kernel log of the
-@@ -298,18 +335,22 @@
+@@ -298,18 +335,22 @@ find_log_partition(void)
   * fetches over USB (fastboot get_staged).
   */
  static char out_buf[2 * 1024 * 1024];
@@ -172,7 +174,7 @@
  
  static void
  compose_logs(const char *klog, uint64_t klog_len)
-@@ -332,7 +373,6 @@
+@@ -332,7 +373,6 @@ compose_logs(const char *klog, uint64_t klog_len)
  		n += sizeof(end) - 1;
  	}
  	staged_len = n;
@@ -180,7 +182,7 @@
  }
  
  static int hc_list_is_uefis(void);
-@@ -343,56 +383,10 @@
+@@ -343,56 +383,10 @@ static void hc_take_back(const char *when);
  static void
  write_logs(const char *klog, uint64_t klog_len)
  {
@@ -202,7 +204,10 @@
 -			print("\n== END OF LOG ==\n");
 -		}
 -		return;
--	}
++	if (klog != NULL && klog_len != 0) {
++		last_klog = klog;
++		last_klog_len = klog_len;
+ 	}
 -	uint64_t bs = bio->media->block_size;
 -	uint64_t len = (staged_len + 1 + bs - 1) / bs * bs;
 -	efi_status ws, rs = 0;
@@ -231,16 +236,13 @@
 -			flush_dcache((uint64_t)(uintptr_t)log_verify, (uint64_t)(uintptr_t)log_verify + len);
 -			same = !EFI_ERROR(rs) && memcmp(log_verify, out_buf, len) == 0;
 -		}
-+	if (klog != NULL && klog_len != 0) {
-+		last_klog = klog;
-+		last_klog_len = klog_len;
- 	}
+-	}
 -	print("log: %d bytes written to logdump (%x), read back %s (%x)\n", len, ws,
 -	    EFI_ERROR(ws) ? "not tried" : same ? "the same" : "DIFFERENT", rs);
  	compose_logs(klog, klog_len);
  }
  
-@@ -410,9 +404,6 @@
+@@ -410,9 +404,6 @@ flush_log(void)
  
  struct dt_writer {
  	uint8_t *base, *cur;
@@ -250,7 +252,7 @@
  	uint32_t *counts[16]; /* [depth] -> {nProperties, nChildren} of the open node */
  	int depth;
  };
-@@ -420,22 +411,12 @@
+@@ -420,22 +411,12 @@ struct dt_writer {
  static void
  dt_prop(struct dt_writer *w, const char *name, const void *data, uint32_t len)
  {
@@ -275,7 +277,7 @@
  	w->counts[w->depth - 1][0]++;
  }
  
-@@ -530,12 +511,6 @@
+@@ -530,12 +511,6 @@ dt_begin(struct dt_writer *w, const char *name)
  	if (w->depth > 0) {
  		w->counts[w->depth - 1][1]++;
  	}
@@ -288,7 +290,7 @@
  	w->counts[w->depth++] = (uint32_t *)w->cur;
  	memset(w->cur, 0, 8);
  	w->cur += 8;
-@@ -577,6 +552,13 @@
+@@ -577,6 +552,13 @@ static const struct platform platform_qemu_virt = {
  	.timeout_scale = 20,
  };
  
@@ -302,7 +304,7 @@
  static const struct platform platform_redwood = {
  	/* io_base must be non-zero: XNU treats a zero SoC base as "no SoC" and skips clock setup. */
  	.name = "redwood", .io_base = 0x00400000, .io_size = 0x3FC00000,
-@@ -591,22 +573,13 @@
+@@ -591,22 +573,13 @@ static const struct platform platform_redwood = {
  	.fb_base = 0xE1000000,
  };
  
@@ -326,7 +328,7 @@
  	&platform_redwood,
  };
  
-@@ -642,9 +615,224 @@
+@@ -642,9 +615,224 @@ enum {
  	CTX_X18, CTX_X19, /* ... x30 */
  	CTX_LOG_PA = CTX_X19 + 12, CTX_LOG_LEN, CTX_REASON, CTX_ESR, CTX_ELR, CTX_FAR, CTX_LR, CTX_KSP,
  	CTX_TPIDR_EL1, CTX_TPIDR_EL0, CTX_TPIDRRO_EL0, CTX_SP_EL0, CTX_CONTEXTIDR, CTX_MDSCR, CTX_FPCR, CTX_FPSR,
@@ -552,7 +554,7 @@
  int loader_save_ctx(void);
  void loader_return_stub(void);
  
-@@ -680,10 +868,25 @@
+@@ -680,10 +868,25 @@ __asm__ (
          "  mrs x9, icc_pmr_el1\n     str x9, [x10, #344]\n"
          "  mrs x9, icc_igrpen1_el1\n str x9, [x10, #352]\n"
          "  mrs x9, icc_bpr1_el1\n    str x9, [x10, #360]\n"
@@ -578,7 +580,7 @@
          "  str x18, [x10, #112]\n"
          "  stp x19, x20, [x10, #120]\n"
          "  stp x21, x22, [x10, #136]\n"
-@@ -708,6 +911,22 @@
+@@ -708,6 +911,22 @@ __asm__ (
          "  bic x9, x9, #0x1000\n"
          "  msr sctlr_el1, x9\n"
          "  isb\n"
@@ -601,7 +603,7 @@
          "  adrp x10, loader_ctx\n"
          "  add  x10, x10, :lo12:loader_ctx\n"
          "  ldr x9, [x10, #0]\n   msr ttbr0_el1, x9\n"
-@@ -720,14 +939,54 @@
+@@ -720,14 +939,54 @@ __asm__ (
          "  dsb sy\n"
          "  ic iallu\n"
          "  isb\n"
@@ -656,7 +658,7 @@
          "  msr spsel, #0\n"
          "2:\n"
          "  ldr x9, [x10, #48]\n  mov sp, x9\n"
-@@ -741,6 +1000,11 @@
+@@ -741,6 +1000,11 @@ __asm__ (
          "  ldr x9, [x10, #352]\n msr icc_igrpen1_el1, x9\n"
          "  ldr x9, [x10, #328]\n msr s3_3_c4_c4_0, x9\n"
          "  ldr x9, [x10, #336]\n msr s3_3_c4_c4_1, x9\n"
@@ -668,7 +670,7 @@
          "  ldr x9, [x10, #104]\n msr cntkctl_el1, x9\n"
          "  ldr x9, [x10, #80]\n  msr cntv_cval_el0, x9\n"
          "  ldr x9, [x10, #72]\n  msr cntv_ctl_el0, x9\n"
-@@ -755,7 +1019,72 @@
+@@ -755,7 +1019,72 @@ __asm__ (
          "  stp x2, x3, [x10, #232]\n"   /* reason, ESR */
          "  stp x4, x5, [x10, #248]\n"   /* ELR, FAR */
          "  stp x6, x7, [x10, #264]\n"   /* LR, SP */
@@ -741,7 +743,7 @@
          "  mov x0, #1\n"
          "  ret\n"
          );
-@@ -1003,11 +1332,6 @@
+@@ -1003,11 +1332,6 @@ static int wdt_armed;
   * for the commands that the host sends meanwhile (usb_poll_command).
   */
  static const struct kernel_live *running_live;
@@ -753,7 +755,7 @@
  static uint64_t running_slide;
  static void usb_poll_command(void);
  
-@@ -1070,7 +1394,7 @@
+@@ -1070,7 +1394,7 @@ compose_live_log(const struct kernel_live *live, uint64_t slide)
  	int wrapped = *(volatile uint8_t *)(live->log_wrapped + slide);
  	uint64_t n, room = sizeof(out_buf) - 8192;
  
@@ -762,7 +764,7 @@
  	n = staged_len;
  #define PUT(from, size) do { \
  	uint64_t take = (size); \
-@@ -1446,6 +1770,9 @@
+@@ -1446,6 +1770,9 @@ ufs_dump_super(efi_block_io *bio)
  static void
  ufs_survey(void)
  {
@@ -772,7 +774,7 @@
  	static const efi_guid part_guid = EFI_PARTITION_INFO_GUID;
  	static const efi_guid blk_guid = EFI_BLOCK_IO_GUID;
  	efi_handle *handles;
-@@ -1465,8 +1792,6 @@
+@@ -1465,8 +1792,6 @@ ufs_survey(void)
  			    bio->media->read_only ? "read only" : "writable", (uint64_t)bio->media->io_align);
  			ufs_check_gpt(bio, units - 1);
  		}
@@ -781,7 +783,7 @@
  	}
  	/* the GPT partitions, with the hash of those there are images of */
  	if (EFI_ERROR(BS->locate_handle_buffer(ByProtocol, &part_guid, NULL, &count, &handles))) {
-@@ -1498,7 +1823,6 @@
+@@ -1498,7 +1823,6 @@ ufs_survey(void)
  			ufs_dump_userdata(bio);
  		}
  	}
@@ -789,7 +791,7 @@
  	print("ufs: %d raw units, %d partitions\n", units, partitions);
  }
  
-@@ -1512,13 +1836,13 @@
+@@ -1512,13 +1836,13 @@ ufs_survey(void)
   * resident, and this loader already serves the kernel from core 0 while the kernel runs on another
   * (the battery). So the kernel asks for blocks through a page both can see, and core 0 reads them
   * with that driver's ReadBlocks into a buffer both can see. The kernel's side is
@@ -805,7 +807,7 @@
   * out a partition's BlockIo and bounds it: a request has to pass all three.
   *
   * Each side writes its own cache lines only: the kernel the request, core 0 the answer (and the
-@@ -1533,7 +1857,6 @@
+@@ -1533,7 +1857,6 @@ ufs_survey(void)
  #define BLOCK_MAX_PARTS    160
  #define BLOCK_MAX_UNITS    16
  #define BLOCK_PART_UNIT    1u                          /* the entry is a whole logical unit, not a partition */
@@ -813,7 +815,7 @@
  #define BLOCK_OP_READ      0u
  #define BLOCK_OP_WRITE     1u
  
-@@ -1546,13 +1869,12 @@
+@@ -1546,13 +1869,12 @@ ufs_survey(void)
   * same partition, named the same, of the same size, in the same place, on logical unit 0.
   */
  #define BLOCK_WRITE_FIRST  2042368ULL                  /* darwin's blocks of 4096: past both cryptexes */
@@ -832,7 +834,7 @@
  
  /*
   * The partitions first, then the logical units they are on (BLOCK_PART_UNIT, named unit0, unit1,
-@@ -1871,8 +2193,6 @@
+@@ -1871,8 +2193,6 @@ hc_init(void)
   * The firmware's configuration tables, by GUID (an ACPI or device tree table among them would say
   * where the storage controller is).
   */
@@ -841,7 +843,7 @@
  static void
  block_tables(void)
  {
-@@ -1891,10 +2211,28 @@
+@@ -1891,10 +2211,28 @@ block_tables(void)
   * port was set up; one field out of place and nothing is written this run. The name UEFI reports
   * is already in bp->name (ufs_name), in ASCII.
   */
@@ -871,7 +873,7 @@
  	static const char name[] = "darwin";
  	const char *why = NULL;
  
-@@ -1903,18 +2241,21 @@
+@@ -1903,18 +2241,21 @@ block_is_darwin(const efi_partition_info *info, const efi_block_io *bio, const s
  			return 0;               /* another partition: nothing to say about it */
  		}
  	}
@@ -902,7 +904,7 @@
  	} else if (bio->media->read_only) {
  		why = "UEFI gives it out read only";
  	}
-@@ -1922,8 +2263,8 @@
+@@ -1922,8 +2263,8 @@ block_is_darwin(const efi_partition_info *info, const efi_block_io *bio, const s
  		print("ufs: darwin: no write will be served: %s\n", why);
  		return 0;
  	}
@@ -913,7 +915,7 @@
  	return 1;
  }
  
-@@ -1963,8 +2304,6 @@
+@@ -1963,8 +2304,6 @@ block_start(void)
  			units[nunits].lun = device_path_print(nunits, dp);
  			nunits++;
  		}
@@ -922,7 +924,7 @@
  	}
  	if (EFI_ERROR(BS->locate_handle_buffer(ByProtocol, &part_guid, NULL, &count, &handles))) {
  		print("ufs: no partition information: the block service is off\n");
-@@ -2008,33 +2347,6 @@
+@@ -2008,33 +2347,6 @@ block_start(void)
  			block_io2_probe(handles[i], bio);
  		}
  	}
@@ -956,7 +958,7 @@
  	for (uint64_t u = 0; u < nunits; u++) {
  		struct loader_block_part *bp = &block_shared.part[block_shared.parts];
  		char *n = bp->name;
-@@ -2268,7 +2580,7 @@
+@@ -2268,7 +2580,7 @@ charger_start(void)
  	static const efi_guid qcom_charger_guid = QCOM_CHARGER_GUID;
  	efi_status ex_status, qcom_status, init_status = 0;
  
@@ -965,7 +967,7 @@
  		return;
  	}
  	ex_status = BS->locate_protocol(&charger_ex_guid, NULL, (void **)&CHARGER_EX);
-@@ -2355,7 +2667,6 @@
+@@ -2355,7 +2667,6 @@ run_on_other_cpu(uint64_t mpidr, uint64_t entry, uint64_t boot_args_pa, const st
  	int arrived = 0, watching_only = 0;
  
  	running_live = live;
@@ -973,7 +975,7 @@
  	running_slide = slide;
  	other_cpu_start.entry = entry;
  	other_cpu_start.boot_args = boot_args_pa;
-@@ -2466,7 +2777,6 @@
+@@ -2466,7 +2777,6 @@ run_on_other_cpu(uint64_t mpidr, uint64_t entry, uint64_t boot_args_pa, const st
  		}
  	}
  	running_live = NULL;
@@ -981,7 +983,7 @@
  
  	if (watching_only) {
  		__asm__ volatile ("msr S3_0_C12_C12_7, %0\nisb" : : "r" (group1));
-@@ -2513,6 +2823,7 @@
+@@ -2513,6 +2823,7 @@ smc_call(uint64_t id, uint64_t a1, uint64_t a2, uint64_t *r1, uint64_t *r2)
  static void
  wdt_pet(void)
  {
@@ -989,7 +991,7 @@
  	if (wdt_armed) {
  		smc_call(VIRT_WDT_PET, 0, 0, NULL, NULL);
  	}
-@@ -2589,16 +2900,12 @@
+@@ -2589,16 +2900,12 @@ install_exception_hook(void)
  
  struct payload_info {
  	const uint8_t *kernel;
@@ -1006,7 +1008,7 @@
  	int usb_mode;
  };
  
-@@ -2616,15 +2923,6 @@
+@@ -2616,15 +2923,6 @@ parse_number(const char *c, unsigned base)
  	return v;
  }
  
@@ -1022,7 +1024,7 @@
  static int
  parse_payload(struct payload_info *pi, int verbose)
  {
-@@ -2636,11 +2934,7 @@
+@@ -2636,11 +2934,7 @@ parse_payload(struct payload_info *pi, int verbose)
  		print("no payload at %x (magic %x)\n", PAYLOAD_BASE, (uint64_t)ph->magic);
  		return 0;
  	}
@@ -1035,7 +1037,7 @@
  	while (p + sizeof(struct payload_entry) <= pend) {
  		const struct payload_entry *e = (const struct payload_entry *)p;
  		const char *text = (const char *)(p + sizeof(*e));
-@@ -2650,33 +2944,17 @@
+@@ -2650,33 +2944,17 @@ parse_payload(struct payload_info *pi, int verbose)
  		if (verbose) {
  			print("payload entry '%s' size %x\n", e->name, (uint64_t)e->size);
  		}
@@ -1070,7 +1072,7 @@
  		} else if (str_eq(e->name, "checkpoint")) {
  			pi->checkpoint = parse_number(text, 10);  /* where the kernel should stop and come back */
  		} else if (str_eq(e->name, "usb")) {
-@@ -2781,7 +3059,7 @@
+@@ -2781,7 +3059,7 @@ print_memory_map(void)
  		if (d->type < 16) {
  			totals[d->type] += d->pages << 12;
  		}
@@ -1079,7 +1081,7 @@
  			print("  %x - %x  type %d  %d MB\n", d->phys_start, d->phys_start + (d->pages << 12), (uint64_t)d->type,
  			    d->pages >> 8);
  		}
-@@ -2793,195 +3071,9 @@
+@@ -2793,195 +3071,9 @@ print_memory_map(void)
  	}
  }
  
@@ -1275,7 +1277,7 @@
  	static uint8_t map_buf[65536];
  	uint64_t map_size = sizeof(map_buf), map_key, desc_size;
  	uint32_t desc_ver;
-@@ -3001,6 +3093,8 @@
+@@ -3001,6 +3093,8 @@ choose_window(const struct payload_info *pi)
  			continue;
  		}
  		uint64_t lo = d->phys_start, hi = d->phys_start + (d->pages << 12);
@@ -1284,7 +1286,7 @@
  		/* the payload sits in RAM that UEFI may consider free: stay clear of it */
  		if (lo < pay_hi && hi > pay_lo) {
  			if (pay_lo - lo > hi - pay_hi && pay_lo > lo) {
-@@ -3041,6 +3135,74 @@
+@@ -3041,6 +3135,74 @@ choose_window(const struct payload_info *pi)
   * back (panic, checkpoint, early exception); the combined log is staged and
   * written to the log partition. Returns 0 if the kernel could not be started.
   */
@@ -1359,7 +1361,7 @@
  static int
  run_kernel(int have_checkpoint, uint64_t checkpoint)
  {
-@@ -3056,67 +3218,45 @@
+@@ -3056,67 +3218,45 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  	if (!have_checkpoint) {
  		checkpoint = pi.checkpoint;
  	}
@@ -1441,7 +1443,7 @@
  		print("unexpected kernel layout\n");
  		return 0;
  	}
-@@ -3135,30 +3275,8 @@
+@@ -3135,30 +3275,8 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  	uint64_t rd1_pa = 0, rd1_size = 0;
  
  	if (pi.resident_rd != 0) {
@@ -1472,7 +1474,7 @@
  	if (resident_rd_size != 0) {
  		uint64_t res_pa = phys_base + RESIDENT_RD_OFFSET;
  		uint64_t res_size = (resident_rd_size + PAGE_SIZE_MAX - 1) & ~(PAGE_SIZE_MAX - 1);
-@@ -3213,9 +3331,9 @@
+@@ -3213,9 +3331,9 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  	uint64_t this_mpidr = READ_SYSREG(MPIDR_EL1) & 0xFFFFFF, kernel_mpidr = this_mpidr;
  	/* "cpus=N" or "cpumask=M" there too: the kernel may have more cores than the one it starts on */
  	int more_cores = 0, battery_requested = 0, ufs_requested = 0;
@@ -1484,7 +1486,7 @@
  	int camera_requested = 0;
  	/* (the loader stays for run after run: what the last run's arguments said must not hold for this one) */
  	gamut_p3 = 0;
-@@ -3223,13 +3341,6 @@
+@@ -3223,13 +3341,6 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  	 * loader asked for (the loader stays resident across runs) */
  	block_write_requested = 0;
  	block_write_part = -1;
@@ -1498,7 +1500,7 @@
  	for (const char *c = pi.cmdline; *c; c++) {
  		if (starts_with(c, "bootcpu=") && (c == pi.cmdline || c[-1] == ' ') && c[8] >= '0' && c[8] <= '7') {
  			kernel_mpidr = (uint64_t)(c[8] - '0') << PLAT->core_shift;
-@@ -3377,20 +3488,6 @@
+@@ -3377,20 +3488,6 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  		}
  		if (n < BOOT_LINE_LENGTH - 1) ba->commandLine[n++] = ' ';
  	}
@@ -1519,7 +1521,7 @@
  	if (battery_requested) {
  		static const char prefix[] = "battery_shared_pa=0x";
  		static const char hex[] = "0123456789abcdef";
-@@ -3404,42 +3501,13 @@
+@@ -3404,42 +3501,13 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  		}
  		if (n < BOOT_LINE_LENGTH - 1) ba->commandLine[n++] = ' ';
  	}
@@ -1565,7 +1567,7 @@
  	uint64_t cntfrq = READ_SYSREG(CNTFRQ_EL0);
  	uint64_t ranges[3] = { 0, plat->io_base, plat->io_size };
  	uint64_t reg2[2];
-@@ -3458,10 +3526,8 @@
+@@ -3458,10 +3526,8 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  	dt_identity(&w, identity_root, sizeof(identity_root) / sizeof(identity_root[0]), identity_root_data);
  	dt_prop_str(&w, "platform-name", "t8015");
  	/* what iBoot takes from the factory configuration of a real phone; fixed size fields */
@@ -1578,7 +1580,7 @@
  	dt_prop_padded(&w, "model-number", "MQAC2", 32);
  	dt_prop_padded(&w, "region-info", "LL/A", 32);
  	dt_prop_padded(&w, "regulatory-model-number", "A1865", 32);
-@@ -3474,7 +3540,6 @@
+@@ -3474,7 +3540,6 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  	dt_prop_u64(&w, "dram-size", win_size);
  	dt_prop_u32(&w, "debug-enabled", 1);
  	/* what MobileGestalt answers "main screen scale" from: 3 device pixels per point */
@@ -1586,7 +1588,7 @@
  	dt_prop_u32(&w, "display-scale", 3);
  	dt_prop_u32(&w, "display-rotation", 0);
  	/* how the kernel is to ask the firmware for more cores (PSCI) */
-@@ -3680,11 +3745,6 @@
+@@ -3680,11 +3745,6 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  
  	dt_end(&w);
  
@@ -1598,7 +1600,7 @@
  	uint32_t dt_len = (uint32_t)(w.cur - w.base);
  	ba->deviceTreeP = dt_pa - slide;
  	ba->deviceTreeLength = dt_len;
-@@ -3694,12 +3754,37 @@
+@@ -3694,12 +3754,37 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  		print("the kernel will run on core %x (this is core %x)\n", kernel_mpidr, this_mpidr);
  	}
  	print("jumping to %x\n", entry_va + slide);
@@ -1636,7 +1638,7 @@
  		/*
  		 * On real hardware (under the Qualcomm hypervisor) dirty data-cache
  		 * lines do not survive the MMU-off round trip. UEFI stays resident,
-@@ -3753,13 +3838,24 @@
+@@ -3753,13 +3838,24 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  				return 1;
  			}
  		} else {
@@ -1661,7 +1663,7 @@
  	if (hc_known) {
  		flush_dcache((uint64_t)(uintptr_t)&block_shared.kernel_native,
  		    (uint64_t)(uintptr_t)&block_shared.kernel_native + sizeof(block_shared.kernel_native));
-@@ -3779,6 +3875,7 @@
+@@ -3779,6 +3875,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  			    (uint64_t)state);
  		}
  	}
@@ -1669,7 +1671,7 @@
  	recording_data = NULL;
  	recording_len = 0;
  	if (kernel_live != NULL && kernel_live->recording != 0 && checkpoint != CHECKPOINT_SELFTEST) {
-@@ -3802,6 +3899,7 @@
+@@ -3802,6 +3899,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  			print("the kernel left a sound recording: %d bytes at %x\n", sound_len, sound[0]);
  		}
  	}
@@ -1677,7 +1679,7 @@
  	const char *klog = (const char *)loader_ctx[CTX_LOG_PA];
  	uint64_t klog_len = loader_ctx[CTX_LOG_LEN];
  	uint64_t reason = loader_ctx[CTX_REASON];
-@@ -3825,7 +3923,9 @@
+@@ -3825,7 +3923,9 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
  			set_result("returned", klog_len, 0);
  		}
  	}
@@ -1687,7 +1689,7 @@
  	return 1;
  }
  
-@@ -3934,19 +4034,49 @@
+@@ -3934,19 +4034,49 @@ usb_wait(uint8_t endpoint)
  	/* static: a long transfer is many short waits, and the watchdog must be fed across them */
  	static uint64_t last_pet;
  	uint64_t freq = READ_SYSREG(CNTFRQ_EL0), began = READ_SYSREG(CNTVCT_EL0);
@@ -1739,7 +1741,7 @@
  			return -1;
  		}
  		if (msg == UsbDeviceEventTransferNotification && data.transfer.endpoint_index == endpoint) {
-@@ -3966,10 +4096,15 @@
+@@ -3966,10 +4096,15 @@ usb_rx(uint8_t *buf, uint64_t len)
  {
  	if (usb_rx_queued) {
  		usb_rx_queued = 0;      /* (every command is received the same way, into the same buffer) */
@@ -1759,7 +1761,7 @@
  }
  
  static int64_t
-@@ -3978,10 +4113,13 @@
+@@ -3978,10 +4113,13 @@ usb_tx(const uint8_t *data, uint64_t len)
  	if (data != usb_tx_buf) {
  		memcpy(usb_tx_buf, data, len);
  	}
@@ -1777,7 +1779,7 @@
  }
  
  static void
-@@ -4018,32 +4156,435 @@
+@@ -4018,32 +4156,455 @@ starts_with(const char *s, const char *prefix)
  	return 1;
  }
  
@@ -1960,30 +1962,50 @@
 +	efi_block_io *bio = NULL;
 +	uint64_t count;
 +
-+	if (EFI_ERROR(BS->locate_handle_buffer(ByProtocol, &part_guid, NULL, &count, &handles))) {
-+		return NULL;
-+	}
-+	for (uint64_t i = 0; i < count; i++) {
-+		efi_partition_info *info;
-+		efi_block_io *b;
-+		struct loader_block_part bp;
++	for (int pass = 0; pass < 2 && bio == NULL; pass++) {
++		if (EFI_ERROR(BS->locate_handle_buffer(ByProtocol, &part_guid, NULL, &count, &handles))) {
++			count = 0;
++		} else {
++			print("ufs: %d partition handles (pass %d)\n", count, pass);
++			for (uint64_t i = 0; i < count; i++) {
++				efi_partition_info *info;
++				efi_block_io *b;
++				struct loader_block_part bp;
 +
-+		if (EFI_ERROR(BS->handle_protocol(handles[i], &part_guid, (void **)&info)) || info->type != 2 ||
-+		    EFI_ERROR(BS->handle_protocol(handles[i], &blk_guid, (void **)&b))) {
-+			continue;
++				if (EFI_ERROR(BS->handle_protocol(handles[i], &part_guid, (void **)&info)) || info->type != 2 ||
++				    EFI_ERROR(BS->handle_protocol(handles[i], &blk_guid, (void **)&b))) {
++					continue;
++				}
++				memset(&bp, 0, sizeof(bp));
++				ufs_name(info, bp.name, sizeof(bp.name));
++				bp.block_size = b->media->block_size;
++				bp.blocks = b->media->last_block + 1;
++				bp.start_lba = info->start_lba;
++				bp.unit = 0;
++				print("ufs: part %a: lba %d..%d, %d blocks of %d\n", bp.name, info->start_lba,
++				    info->end_lba, bp.blocks, bp.block_size);
++				if (block_is_darwin(info, b, &bp)) {
++					bio = b;
++					break;
++				}
++			}
++			BS->free_pool(handles);
 +		}
-+		memset(&bp, 0, sizeof(bp));
-+		ufs_name(info, bp.name, sizeof(bp.name));
-+		bp.block_size = b->media->block_size;
-+		bp.blocks = b->media->last_block + 1;
-+		bp.start_lba = info->start_lba;
-+		bp.unit = 0;
-+		if (block_is_darwin(info, b, &bp)) {
-+			bio = b;
++		if (bio != NULL) {
 +			break;
 +		}
++		/* Nothing has connected the disk drivers yet (the boot manager only connects the
++		 * keypad): connect every handle once, then look again. */
++		efi_handle *all;
++		uint64_t n;
++		if (!EFI_ERROR(BS->locate_handle_buffer(ByProtocol, NULL, NULL, &n, &all))) {
++			for (uint64_t i = 0; i < n; i++) {
++				((efi_status (EFIAPI *)(efi_handle, efi_handle *, void *, int))BS->connect_controller)
++				    (all[i], NULL, NULL, 1);
++			}
++			BS->free_pool(all);
++		}
 +	}
-+	BS->free_pool(handles);
 +	return bio;
 +}
 +
@@ -2219,7 +2241,7 @@
  				fb_reply("OKAY", "0.5");
  			} else if (str_eq(var, "max-download-size")) {
  				fb_reply("OKAY", download_to_ramdisk ? "0xffffffff" : "0x03f00000");
-@@ -4059,18 +4600,92 @@
+@@ -4059,18 +4620,92 @@ fb_command(char *cmd)
  			} else {
  				fb_reply("OKAY", "");
  			}
@@ -2314,7 +2336,7 @@
  			log_len = 0;
  			if (!choose_window(&pi) || win_size <= RESIDENT_RD_OFFSET + RESIDENT_RD_RESERVE) {
  				fb_reply("FAIL", "no memory window");
-@@ -4083,14 +4698,11 @@
+@@ -4083,14 +4718,11 @@ fb_command(char *cmd)
  			uint64_t limit = PAYLOAD_MAX_SIZE - 0x100000;
  			uint8_t *dest = (uint8_t *)PAYLOAD_BASE;
  			int to_ramdisk = download_to_ramdisk;
@@ -2330,7 +2352,7 @@
  				dest = (uint8_t *)(win_base + RESIDENT_RD_OFFSET);
  				resident_rd_size = 0;
  			}
-@@ -4098,16 +4710,6 @@
+@@ -4098,16 +4730,6 @@ fb_command(char *cmd)
  				fb_reply("FAIL", "bad size");
  				return;
  			}
@@ -2347,7 +2369,7 @@
  			fb_reply_data(total);
  			while (got < total) {
  				uint64_t want = total - got > USB_CHUNK ? USB_CHUNK : total - got;
-@@ -4115,40 +4717,65 @@
+@@ -4115,40 +4737,65 @@ fb_command(char *cmd)
  				if (r <= 0) {
  					break;
  				}
@@ -2429,7 +2451,7 @@
  		} else if (starts_with(cmd, "oem screenshot")) {
  			/* stage the raw framebuffer; "getvar screen" gives its geometry */
  			if (SCREEN.base == 0) {
-@@ -4191,11 +4818,12 @@
+@@ -4191,11 +4838,12 @@ fb_command(char *cmd)
  			uint64_t cp = selftest ? CHECKPOINT_SELFTEST : parse_number(arg, 10);
  
  			set_result("running", cp, 0);
@@ -2444,7 +2466,7 @@
  				set_result("not-started", 0, 0);
  				compose_logs(NULL, 0);
  			}
-@@ -4205,19 +4833,13 @@
+@@ -4205,19 +4853,13 @@ fb_command(char *cmd)
  			}
  		} else if (starts_with(cmd, "oem memmap")) {
  			/* the firmware's memory map into the log (then "oem log" and fetch it) */
@@ -2466,7 +2488,7 @@
  			}
  			fb_reply("OKAY", "");
  		} else if (starts_with(cmd, "reboot") || starts_with(cmd, "oem reboot")) {
-@@ -4246,36 +4868,45 @@
+@@ -4246,36 +4888,45 @@ usb_poll_command(void)
  	if (USB == NULL) {
  		return;         /* this run was not started over USB */
  	}
@@ -2529,7 +2551,7 @@
  		if (!usb_connected) {
  			usb_wait(0xff); /* returns on the next cable state change */
  			continue;
-@@ -4289,7 +4920,9 @@
+@@ -4289,7 +4940,9 @@ usb_command_loop(void)
  		}
  		memcpy(cmd, usb_rx_buf, (size_t)n);
  		cmd[n] = 0;
@@ -2539,7 +2561,7 @@
  	}
  }
  
-@@ -4330,13 +4963,7 @@
+@@ -4330,13 +4983,7 @@ ramfb_phone_screen(void)
  		uint64_t addr;
  		uint32_t fourcc, flags, width, height, stride;
  	} __attribute__((packed)) cfg;
@@ -2554,7 +2576,7 @@
  		uint32_t control, length;
  		uint64_t address;
  	} dma;
-@@ -4370,12 +4997,7 @@
+@@ -4370,12 +5017,7 @@ ramfb_phone_screen(void)
  	dma.control = be32(select << 16 | FW_CFG_DMA_SELECT | FW_CFG_DMA_WRITE);
  	dma.length = be32(sizeof(cfg));
  	dma.address = __builtin_bswap64((uint64_t)(uintptr_t)&cfg);
@@ -2567,7 +2589,7 @@
  	if (dma.control != 0) {
  		print("ramfb: control %x after the request\n", (uint64_t)be32(dma.control));
  		return;
-@@ -4386,178 +5008,94 @@
+@@ -4386,178 +5028,94 @@ ramfb_phone_screen(void)
  	SCREEN.stride = PHONE_WIDTH * 4;
  }
  
@@ -2619,45 +2641,16 @@
 -	    EFI_ERROR(BS->handle_protocol(image->device, &fs_guid, (void **)&fs)) || fs == NULL) {
 -		volume_payload_note = "the loader was not started from a volume with a file system";
 -		return 0;
-+	static const efi_guid part_guid = EFI_PARTITION_INFO_GUID;
-+	static const efi_guid blk_guid = EFI_BLOCK_IO_GUID;
-+	efi_handle *handles;
-+	efi_block_io *bio = NULL;
-+	uint64_t count, bsize, i;
-+
-+	if (EFI_ERROR(BS->locate_handle_buffer(ByProtocol, &part_guid, NULL, &count, &handles))) {
-+		print("misc: no partition information: the recovery request stays\n");
-+		return;
- 	}
+-	}
 -	if (EFI_ERROR(fs->open_volume(fs, &root)) || root == NULL) {
 -		volume_payload_note = "the volume cannot be opened";
 -		return 0;
-+	for (i = 0; i < count && bio == NULL; i++) {
-+		efi_partition_info *info;
-+		efi_block_io *b;
-+		struct loader_block_part bp;
-+
-+		if (EFI_ERROR(BS->handle_protocol(handles[i], &part_guid, (void **)&info)) || info->type != 2 ||
-+		    EFI_ERROR(BS->handle_protocol(handles[i], &blk_guid, (void **)&b)) ||
-+		    b->media->block_size == 0 || b->media->block_size > BLOCK_BUFFER_SIZE) {
-+			continue;
-+		}
-+		memset(&bp, 0, sizeof(bp));
-+		ufs_name(info, bp.name, sizeof(bp.name));
-+		if (bp.name[0] == 'm' && bp.name[1] == 'i' && bp.name[2] == 's' && bp.name[3] == 'c' &&
-+		    bp.name[4] == 0) {
-+			bio = b;
-+		}
- 	}
+-	}
 -	if (EFI_ERROR(root->open(root, &file, path, EFI_FILE_MODE_READ, 0)) || file == NULL) {
 -		volume_payload_note = "there is no \\EFI\\hakios\\payload.bin on the volume";
 -		root->close(root);
 -		return 0;
-+	BS->free_pool(handles);
-+	if (bio == NULL) {
-+		print("misc: the partition was not found: the recovery request stays\n");
-+		return;
- 	}
+-	}
 -	if (EFI_ERROR(file->get_info(file, &info_guid, &info_size, info))) {
 -		volume_payload_note = "the size of \\EFI\\hakios\\payload.bin cannot be read";
 -		goto close;
@@ -2666,9 +2659,14 @@
 -	if (size < sizeof(struct payload_header) || size > PAYLOAD_MAX_SIZE - 0x100000ULL) {
 -		volume_payload_note = "\\EFI\\hakios\\payload.bin is empty or does not fit in the payload region (63 MiB)";
 -		goto close;
-+	bsize = bio->media->block_size;
-+	if (EFI_ERROR(bio->read_blocks(bio, bio->media->media_id, 0, bsize, block_buffer))) {
-+		print("misc: it cannot be read: the recovery request stays\n");
++	static const efi_guid part_guid = EFI_PARTITION_INFO_GUID;
++	static const efi_guid blk_guid = EFI_BLOCK_IO_GUID;
++	efi_handle *handles;
++	efi_block_io *bio = NULL;
++	uint64_t count, bsize, i;
++
++	if (EFI_ERROR(BS->locate_handle_buffer(ByProtocol, &part_guid, NULL, &count, &handles))) {
++		print("misc: no partition information: the recovery request stays\n");
 +		return;
  	}
 -	/*
@@ -2691,10 +2689,21 @@
 -			((volatile struct payload_header *)PAYLOAD_BASE)->magic = 0;
 -			BS->free_pages(PAYLOAD_BASE, pages);
 -			goto close;
-+	flush_dcache((uint64_t)(uintptr_t)block_buffer, (uint64_t)(uintptr_t)block_buffer + bsize);
-+	for (i = 0; i < MISC_CLEAR_BYTES && i < bsize; i++) {
-+		if (block_buffer[i] != 0) {
-+			break;
++	for (i = 0; i < count && bio == NULL; i++) {
++		efi_partition_info *info;
++		efi_block_io *b;
++		struct loader_block_part bp;
++
++		if (EFI_ERROR(BS->handle_protocol(handles[i], &part_guid, (void **)&info)) || info->type != 2 ||
++		    EFI_ERROR(BS->handle_protocol(handles[i], &blk_guid, (void **)&b)) ||
++		    b->media->block_size == 0 || b->media->block_size > BLOCK_BUFFER_SIZE) {
++			continue;
++		}
++		memset(&bp, 0, sizeof(bp));
++		ufs_name(info, bp.name, sizeof(bp.name));
++		if (bp.name[0] == 'm' && bp.name[1] == 'i' && bp.name[2] == 's' && bp.name[3] == 'c' &&
++		    bp.name[4] == 0) {
++			bio = b;
  		}
 -		done += chunk;
  	}
@@ -2702,7 +2711,11 @@
 -		volume_payload_note = "\\EFI\\hakios\\payload.bin is not a payload (no XNUP at its start)";
 -		BS->free_pages(PAYLOAD_BASE, pages);
 -		goto close;
--	}
++	BS->free_pool(handles);
++	if (bio == NULL) {
++		print("misc: the partition was not found: the recovery request stays\n");
++		return;
+ 	}
 -	volume_payload_bytes = size;
 -close:
 -	file->close(file);
@@ -2722,8 +2735,9 @@
 -
 -	if (ph->magic != PAYLOAD_MAGIC) {
 -		return NULL;
-+	if (i >= MISC_CLEAR_BYTES || i >= bsize) {
-+		print("misc: the boot control block already says nothing\n");
++	bsize = bio->media->block_size;
++	if (EFI_ERROR(bio->read_blocks(bio, bio->media->media_id, 0, bsize, block_buffer))) {
++		print("misc: it cannot be read: the recovery request stays\n");
 +		return;
  	}
 -	/* (the same limits as parse_payload: a header size or an entry size that reaches past the payload ends the walk) */
@@ -2735,17 +2749,15 @@
 -			break;
 -		}
 -		if ((uint64_t)e->size > (uint64_t)(pend - (p + sizeof(*e)))) {
--			break;
--		}
++	flush_dcache((uint64_t)(uintptr_t)block_buffer, (uint64_t)(uintptr_t)block_buffer + bsize);
++	for (i = 0; i < MISC_CLEAR_BYTES && i < bsize; i++) {
++		if (block_buffer[i] != 0) {
+ 			break;
+ 		}
 -		if (str_eq(e->name, "kernel.ver")) {
 -			return (const char *)(p + sizeof(*e));
 -		}
 -		p += sizeof(*e) + ((e->size + 15) & ~15u);
-+	memset(block_buffer, 0, (size_t)(MISC_CLEAR_BYTES < bsize ? MISC_CLEAR_BYTES : bsize));
-+	flush_dcache((uint64_t)(uintptr_t)block_buffer, (uint64_t)(uintptr_t)block_buffer + bsize);
-+	if (EFI_ERROR(bio->write_blocks(bio, bio->media->media_id, 0, bsize, block_buffer))) {
-+		print("misc: it cannot be written: the recovery request stays\n");
-+		return;
  	}
 -	return NULL;
 -}
@@ -2772,6 +2784,16 @@
 -	print("   hello hakios-kernel!\n");
 -	print("   kernel.ver=%s\n", version ? version : "unknown");
 -	print("\n");
++	if (i >= MISC_CLEAR_BYTES || i >= bsize) {
++		print("misc: the boot control block already says nothing\n");
++		return;
++	}
++	memset(block_buffer, 0, (size_t)(MISC_CLEAR_BYTES < bsize ? MISC_CLEAR_BYTES : bsize));
++	flush_dcache((uint64_t)(uintptr_t)block_buffer, (uint64_t)(uintptr_t)block_buffer + bsize);
++	if (EFI_ERROR(bio->write_blocks(bio, bio->media->media_id, 0, bsize, block_buffer))) {
++		print("misc: it cannot be written: the recovery request stays\n");
++		return;
++	}
 +	bio->flush_blocks(bio);
 +	print("misc: the boot control block is cleared, the next boot is Android's\n");
  }
@@ -2809,7 +2831,7 @@
  	print("CurrentEL=%x MIDR=%x MMFR0=%x CNTFRQ=%d image=%x\n", READ_SYSREG(CurrentEL) >> 2, READ_SYSREG(MIDR_EL1),
  	    READ_SYSREG(ID_AA64MMFR0_EL1), READ_SYSREG(CNTFRQ_EL0), (uint64_t)(uintptr_t)&__ImageBase);
  
-@@ -4573,41 +5111,60 @@
+@@ -4573,41 +5131,60 @@ efi_main(efi_handle image, efi_system_table *st)
  		for (unsigned i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++)
  			if (platforms[i]->fb_base == SCREEN.base)
  				PLAT = platforms[i];
