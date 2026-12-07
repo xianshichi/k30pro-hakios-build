@@ -1,5 +1,5 @@
 diff --git a/devices/xiaomi-mi-10/loader/loader.c b/devices/xiaomi-mi-10/loader/loader.c
-index 6d70b7f..c68206b 100644
+index 6d70b7f..015a815 100644
 --- a/devices/xiaomi-mi-10/loader/loader.c
 +++ b/devices/xiaomi-mi-10/loader/loader.c
 @@ -15,9 +15,44 @@
@@ -43,7 +43,7 @@ index 6d70b7f..c68206b 100644
 +#define LMI_CP64_CMDLINE "systrace=0 applog=1 cpus=8 small_cores_after=0 touchscreen=1 lmi_touch=6 lmi_gpu=46 lmi_gpu_tile=1 lmi_gpu_desktop=1 fb_scan=1 lmi_cpu=2 fb_threads=3 fb_queue=1 fb_beat=0 umi_bt=1 tfa_probe=5 sound=4 cam=5 vblur=0 bootcpu=4 ufs=2 ufs_write=1 root_apfs=ufs_darwin var_store=1 ufs_native=1 var_hfs=1"
 +#else
 +#define LMI_CP64_CMDLINE "-v systrace=0 applog=1 cpus=8 ufs=2 ufs_write=1 root_apfs=ufs_darwin var_store=1 ufs_native=1 var_hfs=1 buttons=0"
-+#define LMI_CP61_RAM_CMDLINE "-v systrace=0 applog=1 cpus=8 small_cores_after=0 touchscreen=1 lmi_touch=6 lmi_gpu=46 lmi_gpu_tile=1 lmi_gpu_desktop=1 fb_scan=1 lmi_cpu=2 fb_threads=3 fb_queue=1 fb_beat=0 umi_bt=1 tfa_probe=5 sound=4 cam=5 vblur=0 bootcpu=4 wifi=1"
++#define LMI_CP61_RAM_CMDLINE "-v systrace=0 applog=1 cpus=8 small_cores_after=0 touchscreen=1 lmi_touch=6 lmi_gpu=46 lmi_gpu_tile=1 lmi_gpu_desktop=1 fb_scan=1 lmi_cpu=2 fb_threads=3 fb_queue=1 fb_beat=0 umi_bt=1 tfa_probe=5 sound=4 cam=5 vblur=0 bootcpu=4 wifi=1 buttons=0"
  #endif
 +#define PAYLOAD_BASE        (lmi_payload_base)
  #define PAYLOAD_MAGIC       0x50554E58u /* "XNUP" */
